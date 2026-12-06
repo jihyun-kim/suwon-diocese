@@ -74,6 +74,7 @@ export default function Sidebar({
       <div className="layer-bar">
         <label><input type="checkbox" checked={layers.boundary} onChange={() => onToggleLayer('boundary')} /> 경계선</label>
         <label><input type="checkbox" checked={layers.district} onChange={() => onToggleLayer('district')} /> 지구권역</label>
+        <label><input type="checkbox" checked={layers.parishArea} onChange={() => onToggleLayer('parishArea')} /> 본당경계</label>
         <label><input type="checkbox" checked={layers.places} onChange={() => onToggleLayer('places')} /> 본당마커</label>
       </div>
 

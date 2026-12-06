@@ -17,6 +17,10 @@ const PlaceSchema = new mongoose.Schema(
     desc: { type: String, default: '', trim: true },
     homepage: { type: String, default: '', trim: true },
     sourceUrl: { type: String, default: '', trim: true },
+    // 본당 관할구역 폴리곤 [[lat,lng], ...] (사이트의 ca_range). 목록 API 에서는 제외하고 /api/places/areas 로 제공
+    area: { type: [[Number]], default: undefined },
+    // 대리구에 속하지 않는 별도 영역 여부 (정자동주교좌)
+    separate: { type: Boolean, default: false },
     location: {
       type: {
         type: String,

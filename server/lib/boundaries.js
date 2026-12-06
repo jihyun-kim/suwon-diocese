@@ -8,6 +8,7 @@
 //      제1대리구 = 교구 전체 − 제2대리구
 //      → 두 대리구가 빈틈 없이 정확히 맞닿는다
 //   3) 경계선 = 제1대리구 외곽선 중 제2대리구와 맞닿은 부분
+//   4) separateCodes 로 지정한 본당(정자동주교좌)은 두 대리구에서 빼서 별도 영역으로 둔다
 //
 // 좌표 규칙: 입력/출력은 Leaflet 형식 [lat, lng], 내부 계산은 GeoJSON 형식 [lng, lat]
 
@@ -116,38 +117,49 @@ const multiToLatLng = (multi) => multi.map((poly) => poly.map((ring) => ring.map
 const linesToLatLng = (lines) => lines.map((line) => line.map(([x, y]) => [round6(y), round6(x)]));
 
 /**
- * @param parishes  [{ vicariate, districtName, range: [[lat,lng],...] }, ...]
+ * @param parishes  [{ code, vicariate, districtName, range: [[lat,lng],...] }, ...]
+ * @param options.separateCodes  대리구에 속하지 않는 별도 영역으로 뺄 본당 code 목록
  * @returns {
  *   diocese:    [[[[lat,lng]...]]]          교구 전체 (MultiPolygon)
- *   vicariates: { 1: MultiPolygon, 2: MultiPolygon }
- *   split:      [[[lat,lng]...]]            제1/제2대리구 경계선 (여러 개의 선)
+ *   vicariates: { 1: MultiPolygon, 2: MultiPolygon }   (별도 영역 제외)
+ *   separate:   MultiPolygon                 대리구에 속하지 않는 별도 영역
+ *   split:      [[[lat,lng]...]]            대리구 구분선 (제1/제2대리구 사이 + 별도 영역 둘레)
  *   districts:  { [districtName]: MultiPolygon }  지구 영역 (대리구 영역 안으로 잘라냄)
  * }
  */
-function buildBoundaries(parishes) {
+function buildBoundaries(parishes, { separateCodes = [] } = {}) {
   const diocese = cleanup(closeGaps(unionOf(parishes), DIOCESE_CLOSE_KM));
 
-  const closed1 = closeGaps(unionOf(parishes.filter((p) => p.vicariate === 1)), VICARIATE_CLOSE_KM);
-  const closed2 = closeGaps(unionOf(parishes.filter((p) => p.vicariate === 2)), VICARIATE_CLOSE_KM);
+  // 대리구에 속하지 않는 별도 영역 (예: 정자동주교좌). 관할구역 폴리곤을 그대로 쓴다
+  const separateSet = new Set(separateCodes);
+  const separateParishes = parishes.filter((p) => separateSet.has(p.code));
+  const normal = parishes.filter((p) => !separateSet.has(p.code));
+  const separate = separateParishes.length ? cleanup(pc.intersection(unionOf(separateParishes), diocese)) : [];
+  const minusSeparate = (multi) => (separate.length ? pc.difference(multi, separate) : multi);
 
-  // 교구 − 제2대리구 영역의 조각들 중, 제1대리구 본당과 거의 겹치지 않는 조각
+  const closed1 = closeGaps(unionOf(normal.filter((p) => p.vicariate === 1)), VICARIATE_CLOSE_KM);
+  const closed2 = closeGaps(unionOf(normal.filter((p) => p.vicariate === 2)), VICARIATE_CLOSE_KM);
+
+  // 교구 − 별도 영역 − 제2대리구 의 조각들 중, 제1대리구 본당과 거의 겹치지 않는 조각
   // (교구 외곽 closing 으로 생긴 얇은 띠)은 제2대리구에 붙인다
-  const v2Core = pc.intersection(closed2, diocese);
+  const v2Core = minusSeparate(pc.intersection(closed2, diocese));
   // difference 결과 조각들은 서로 겹치지 않으므로 그대로 제1대리구로 쓰고,
-  // 제2대리구는 교구 − 제1대리구 로 만든다 (union 은 이 데이터에서 polygon-clipping 오류를 낸다)
-  const v1 = pc.difference(diocese, v2Core).filter((piece) => {
+  // 제2대리구는 교구 − 제1대리구 − 별도 영역 으로 만든다 (union 은 이 데이터에서 polygon-clipping 오류를 낸다)
+  const v1 = minusSeparate(pc.difference(diocese, v2Core)).filter((piece) => {
     const total = ringAreaKm2(piece[0]);
     const overlap = pc.intersection([piece], closed1).reduce((s, p) => s + ringAreaKm2(p[0]), 0);
-    return overlap / total >= 0.5 && ringAreaKm2(piece[0]) >= MIN_PIECE_KM2;
+    return overlap / total >= 0.5 && total >= MIN_PIECE_KM2;
   });
-  const v2 = cleanup(pc.difference(diocese, v1));
+  const v2 = cleanup(minusSeparate(pc.difference(diocese, v1)));
 
+  // 대리구 구분선: 제1/제2대리구가 맞닿은 선 + 별도 영역 둘레(교구 외곽선과 겹치는 부분 제외)
   const split = sharedEdges(v1, v2);
+  const separateEdges = separate.length ? [...sharedEdges(separate, v1), ...sharedEdges(separate, v2)] : [];
 
   // 지구: 지구 본당 합집합을 closing 한 뒤 해당 대리구 영역 안으로 잘라낸다
   const vicariateArea = { 1: v1, 2: v2 };
   const groups = new Map();
-  for (const p of parishes) {
+  for (const p of normal) {
     if (!groups.has(p.districtName)) groups.set(p.districtName, { vicariate: p.vicariate, parishes: [] });
     groups.get(p.districtName).parishes.push(p);
   }
@@ -160,7 +172,8 @@ function buildBoundaries(parishes) {
   return {
     diocese: multiToLatLng(diocese),
     vicariates: { 1: multiToLatLng(v1), 2: multiToLatLng(v2) },
-    split: linesToLatLng(split),
+    separate: multiToLatLng(separate),
+    split: linesToLatLng([...split, ...separateEdges]),
     districts
   };
 }

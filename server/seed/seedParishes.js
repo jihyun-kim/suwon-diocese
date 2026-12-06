@@ -24,6 +24,10 @@ const FEATURED_PLACES = [
   { code: 'shrine_cheonjinam', type: 'shrine', vicariate: 2, districtName: '광주지구', name: '천진암성지', address: '경기도 광주시 퇴촌면 천진암로 1203', phone: '031-767-8103', desc: '한국 천주교회 발상지(강학회 터)', lat: 37.4342, lng: 127.3585 }
 ];
 
+// 대리구에 속하지 않는 별도 영역으로 표시할 본당 (사이트 serial 기준 code)
+//   parish_13001 = 정자동주교좌
+const SEPARATE_PARISH_CODES = ['parish_13001'];
+
 // 대리구별 지구 색상 (제1대리구: 파랑 계열, 제2대리구: 주황/초록 계열)
 const PALETTE = {
   1: ['#2563eb', '#1d4ed8', '#3b82f6', '#0284c7', '#0ea5e9', '#0369a1', '#1e40af', '#4f46e5', '#6366f1', '#3730a3', '#60a5fa', '#7c3aed'],
@@ -86,6 +90,8 @@ function toPlace(p) {
     desc: `제${p.vicariate}대리구 ${p.districtName} 소속 본당`,
     homepage: p.homepage || '',
     sourceUrl: p.url || '',
+    area: p.range || [],
+    separate: SEPARATE_PARISH_CODES.includes(p.code),
     lat: p.lat,
     lng: p.lng
   };
@@ -93,12 +99,13 @@ function toPlace(p) {
 
 async function seed() {
   const parishData = loadParishes();
-  const shapes = buildBoundaries(parishData);
+  const shapes = buildBoundaries(parishData, { separateCodes: SEPARATE_PARISH_CODES });
   const districts = buildDistricts(parishData, shapes.districts);
   const boundaries = [
     { code: 'diocese', kind: 'diocese', vicariate: null, name: '수원교구', coords: shapes.diocese },
     { code: 'vicariate_1', kind: 'vicariate', vicariate: 1, name: '제1대리구', coords: shapes.vicariates[1] },
     { code: 'vicariate_2', kind: 'vicariate', vicariate: 2, name: '제2대리구', coords: shapes.vicariates[2] },
+    { code: 'separate_cathedral', kind: 'separate', vicariate: null, name: '정자동주교좌 (대리구 비소속)', coords: shapes.separate },
     { code: 'vicariate_split', kind: 'split', vicariate: null, name: '제1대리구 / 제2대리구 경계선', coords: shapes.split }
   ];
   const parishes = parishData.map(toPlace);
@@ -136,6 +143,7 @@ async function seed() {
             desc: p.desc,
             homepage: p.homepage || '',
             sourceUrl: p.sourceUrl || '',
+            ...(p.type === 'parish' ? { area: p.area, separate: p.separate } : {}),
             location: { type: 'Point', coordinates: [p.lng, p.lat] }
           }
         },

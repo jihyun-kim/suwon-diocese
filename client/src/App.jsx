@@ -11,12 +11,13 @@ const INITIAL_VIEW = { center: [37.285, 127.22], zoom: 10 };
 export default function App() {
   const [boundaries, setBoundaries] = useState([]);
   const [districts, setDistricts] = useState([]);
+  const [parishAreas, setParishAreas] = useState([]);
   const [places, setPlaces] = useState([]);
   const [vicariate, setVicariate] = useState(0);
   const [selectedDistrict, setSelectedDistrict] = useState('ALL');
   const [placeType, setPlaceType] = useState('parish'); // 기본값: 222개 본당 중심 조회
   const [searchQuery, setSearchQuery] = useState('');
-  const [layers, setLayers] = useState({ boundary: true, district: true, places: true });
+  const [layers, setLayers] = useState({ boundary: true, district: true, parishArea: true, places: true });
   const [mapFocus, setMapFocus] = useState(INITIAL_VIEW);
   const [activePlaceId, setActivePlaceId] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -29,6 +30,10 @@ export default function App() {
     fetch(`${API_BASE}/api/boundaries`)
       .then((r) => r.json())
       .then((d) => setBoundaries(d.boundaries || []))
+      .catch((err) => console.error(err));
+    fetch(`${API_BASE}/api/places/areas`)
+      .then((r) => r.json())
+      .then((d) => setParishAreas(d.areas || []))
       .catch((err) => console.error(err));
   }, []);
 
@@ -101,6 +106,7 @@ export default function App() {
         <MapView
           boundaries={boundaries}
           districts={districts}
+          parishAreas={parishAreas}
           places={places}
           layers={layers}
           mapFocus={mapFocus}
