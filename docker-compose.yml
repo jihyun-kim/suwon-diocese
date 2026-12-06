@@ -1,0 +1,12 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: suwon-diocese-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - suwon_mongo_data:/data/db
+    restart: unless-stopped
+
+volumes:
+  suwon_mongo_data:
