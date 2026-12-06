@@ -3,19 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-const DIOCESE_OUTER = [
-  [37.458, 126.895], [37.475, 127.095], [37.575, 127.145], [37.625, 127.335],
-  [37.635, 127.785], [37.415, 127.765], [37.165, 127.765], [37.115, 127.555],
-  [37.115, 127.440], [36.915, 127.420], [36.915, 127.145], [36.920, 126.810],
-  [37.060, 126.730], [37.275, 126.680], [37.425, 126.710], [37.458, 126.895]
-];
-
-const VICARIATE_SPLIT = [
-  [37.475, 127.095], [37.405, 127.055], [37.355, 127.038],
-  [37.295, 127.085], [37.205, 127.085], [37.115, 127.150], [36.915, 127.145]
-];
-
-export default function MapView({ districts, places, layers, mapFocus, activePlaceId }) {
+export default function MapView({ boundaries, districts, places, layers, mapFocus, activePlaceId }) {
   const mapElRef = useRef(null);
   const mapRef = useRef(null);
   const boundaryRef = useRef(L.layerGroup());
@@ -35,11 +23,6 @@ export default function MapView({ districts, places, layers, mapFocus, activePla
     districtRef.current.addTo(map);
     placeRef.current.addTo(map);
 
-    L.polyline(DIOCESE_OUTER, { color: '#111827', weight: 5, opacity: 0.85 }).addTo(boundaryRef.current);
-    L.polyline(VICARIATE_SPLIT, { color: '#1d4ed8', weight: 4.5, opacity: 0.9 })
-      .bindTooltip('제1대리구 / 제2대리구 경계선', { sticky: true })
-      .addTo(boundaryRef.current);
-
     map.on('zoomend', () => setZoom(map.getZoom()));
     mapRef.current = map;
     return () => map.remove();
@@ -52,6 +35,24 @@ export default function MapView({ districts, places, layers, mapFocus, activePla
     layers.district ? map.addLayer(districtRef.current) : map.removeLayer(districtRef.current);
     layers.places ? map.addLayer(placeRef.current) : map.removeLayer(placeRef.current);
   }, [layers]);
+
+  // 교구 외곽선 / 대리구 경계선 (서버 /api/boundaries: 본당 관할구역으로 계산된 실제 경계)
+  useEffect(() => {
+    const group = boundaryRef.current;
+    group.clearLayers();
+    boundaries
+      .filter((b) => b.kind === 'diocese')
+      .forEach((b) => {
+        L.polygon(b.coords, { color: '#111827', weight: 5, opacity: 0.85, fill: false, interactive: false }).addTo(group);
+      });
+    boundaries
+      .filter((b) => b.kind === 'split')
+      .forEach((b) => {
+        L.polyline(b.coords, { color: '#1d4ed8', weight: 4.5, opacity: 0.9 })
+          .bindTooltip(b.name, { sticky: true })
+          .addTo(group);
+      });
+  }, [boundaries]);
 
   useEffect(() => {
     const group = districtRef.current;

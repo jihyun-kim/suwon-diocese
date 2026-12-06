@@ -9,6 +9,7 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 const INITIAL_VIEW = { center: [37.285, 127.22], zoom: 10 };
 
 export default function App() {
+  const [boundaries, setBoundaries] = useState([]);
   const [districts, setDistricts] = useState([]);
   const [places, setPlaces] = useState([]);
   const [vicariate, setVicariate] = useState(0);
@@ -24,6 +25,10 @@ export default function App() {
     fetch(`${API_BASE}/api/districts`)
       .then((r) => r.json())
       .then((d) => setDistricts(d.districts || []))
+      .catch((err) => console.error(err));
+    fetch(`${API_BASE}/api/boundaries`)
+      .then((r) => r.json())
+      .then((d) => setBoundaries(d.boundaries || []))
       .catch((err) => console.error(err));
   }, []);
 
@@ -94,6 +99,7 @@ export default function App() {
           onSelectPlace={handleSelectPlace}
         />
         <MapView
+          boundaries={boundaries}
           districts={districts}
           places={places}
           layers={layers}

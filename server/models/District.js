@@ -7,7 +7,8 @@ const DistrictSchema = new mongoose.Schema(
     name: { type: String, required: true },
     color: { type: String, default: '#2563eb' },
     center: { type: [Number], required: true },
-    coords: { type: [[Number]], required: true }
+    // MultiPolygon [[[ [lat,lng], ... ]]] (Leaflet L.polygon 에 그대로 전달)
+    coords: { type: mongoose.Schema.Types.Mixed, required: true }
   },
   { timestamps: true }
 );

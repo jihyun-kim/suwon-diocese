@@ -5,6 +5,7 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 const districtRoutes = require('./routes/districts');
 const placeRoutes = require('./routes/places');
+const boundaryRoutes = require('./routes/boundaries');
 
 const app = express();
 app.use(cors());
@@ -12,6 +13,7 @@ app.use(express.json());
 
 app.use('/api/districts', districtRoutes);
 app.use('/api/places', placeRoutes);
+app.use('/api/boundaries', boundaryRoutes);
 
 const PORT = process.env.PORT || 4000;
 const MONGO_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/suwon_diocese';
