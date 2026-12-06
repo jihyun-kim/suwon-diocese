@@ -33,6 +33,8 @@ router.get('/', async (req, res) => {
       address: d.address,
       phone: d.phone,
       desc: d.desc,
+      homepage: d.homepage || '',
+      sourceUrl: d.sourceUrl || '',
       lat: d.location.coordinates[1],
       lng: d.location.coordinates[0]
     }));

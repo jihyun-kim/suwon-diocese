@@ -15,6 +15,8 @@ const PlaceSchema = new mongoose.Schema(
     address: { type: String, default: '', trim: true },
     phone: { type: String, default: '', trim: true },
     desc: { type: String, default: '', trim: true },
+    homepage: { type: String, default: '', trim: true },
+    sourceUrl: { type: String, default: '', trim: true },
     location: {
       type: {
         type: String,
