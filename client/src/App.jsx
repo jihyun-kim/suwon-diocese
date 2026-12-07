@@ -67,7 +67,7 @@ export default function App() {
 
   const handleSelectPlace = (p) => {
     setActivePlaceId(p.id);
-    setMapFocus({ center: [p.lat, p.lng], zoom: 15, ts: Date.now() });
+    setMapFocus({ center: [p.lat, p.lng], zoom: 15, placeCode: p.code, ts: Date.now() });
   };
 
   const handleReset = () => {

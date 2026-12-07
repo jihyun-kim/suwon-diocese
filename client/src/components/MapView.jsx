@@ -1,10 +1,13 @@
 // client/src/components/MapView.jsx
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-// 레이어 쌓는 순서 (아래 → 위): 지구 → 본당 경계 → 별도 영역(주교좌) → 교구/대리구 경계선 → 마커(600)
-const PANES = { district: 410, parishArea: 420, separate: 430, boundary: 440 };
+// 레이어 쌓는 순서 (아래 → 위): 지구 → 본당 경계 → 별도 영역(주교좌) → 교구/대리구 경계선 → 깜빡임 강조 → 마커(600)
+const PANES = { district: 410, parishArea: 420, separate: 430, boundary: 440, highlight: 450 };
+
+// 본당 클릭 시 경계 깜빡임 시간 (styles/main.css 의 .parish-blink 애니메이션 길이와 맞춤)
+const BLINK_MS = 2400;
 
 const STYLE = {
   diocese: { color: '#111827', weight: 5, opacity: 0.9 },
@@ -12,7 +15,8 @@ const STYLE = {
   split: { color: '#1d4ed8', weight: 7, opacity: 1 },
   separate: { color: '#7e22ce', weight: 2, fillColor: '#a855f7', fillOpacity: 0.35 },
   parishArea: { color: '#475569', weight: 1, opacity: 0.75, fillColor: '#ffffff', fillOpacity: 0 },
-  parishAreaHover: { color: '#0f172a', weight: 3, opacity: 1, fillOpacity: 0.15 }
+  parishAreaHover: { color: '#0f172a', weight: 3, opacity: 1, fillOpacity: 0.15 },
+  blink: { color: '#ef4444', weight: 5, opacity: 1, fillColor: '#ef4444', fillOpacity: 0.25 }
 };
 
 export default function MapView({ boundaries, districts, parishAreas, places, layers, mapFocus, activePlaceId }) {
@@ -23,7 +27,30 @@ export default function MapView({ boundaries, districts, parishAreas, places, la
   const parishAreaRef = useRef(L.layerGroup());
   const placeRef = useRef(L.layerGroup());
   const markersRef = useRef({});
+  const parishRendererRef = useRef(L.canvas({ pane: 'parishArea' })); // 본당 경계용 canvas (한 번만 생성)
+  const areaByCodeRef = useRef(new Map()); // 본당 code → 관할구역 좌표
+  const blinkRef = useRef({ layer: null, timer: null });
   const [zoom, setZoom] = useState(10);
+
+  // 본당 경계를 잠깐 깜빡인다. 본당경계 레이어가 꺼져 있어도 보이도록 별도 폴리곤을 그렸다가 지운다
+  const blinkParish = useCallback((code) => {
+    const map = mapRef.current;
+    const area = areaByCodeRef.current.get(code);
+    if (!map || !area) return;
+
+    const prev = blinkRef.current;
+    if (prev.layer) map.removeLayer(prev.layer);
+    clearTimeout(prev.timer);
+
+    const layer = L.polygon(area, { ...STYLE.blink, pane: 'highlight', interactive: false, className: 'parish-blink' }).addTo(map);
+    blinkRef.current = {
+      layer,
+      timer: setTimeout(() => {
+        map.removeLayer(layer);
+        blinkRef.current = { layer: null, timer: null };
+      }, BLINK_MS)
+    };
+  }, []);
 
   useEffect(() => {
     const map = L.map(mapElRef.current).setView([37.285, 127.22], 10);
@@ -43,7 +70,10 @@ export default function MapView({ boundaries, districts, parishAreas, places, la
 
     map.on('zoomend', () => setZoom(map.getZoom()));
     mapRef.current = map;
-    return () => map.remove();
+    return () => {
+      clearTimeout(blinkRef.current.timer);
+      map.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -66,6 +96,11 @@ export default function MapView({ boundaries, districts, parishAreas, places, la
       .forEach((b) => {
         L.polygon(b.coords, { ...STYLE.separate, pane: 'separate' })
           .bindTooltip(b.name, { sticky: true })
+          .on('click', () => {
+            // 별도 영역이 본당 경계 위에 있어 클릭을 받으므로, 해당 본당 경계를 깜빡인다
+            const sep = parishAreas.find((a) => a.separate);
+            if (sep) blinkParish(sep.code);
+          })
           .addTo(group);
       });
 
@@ -83,7 +118,7 @@ export default function MapView({ boundaries, districts, parishAreas, places, la
           .bindTooltip(b.name, { sticky: true })
           .addTo(group);
       });
-  }, [boundaries]);
+  }, [boundaries, parishAreas, blinkParish]);
 
   // 지구 영역
   useEffect(() => {
@@ -106,7 +141,8 @@ export default function MapView({ boundaries, districts, parishAreas, places, la
   useEffect(() => {
     const group = parishAreaRef.current;
     group.clearLayers();
-    const renderer = L.canvas({ pane: 'parishArea' });
+    const renderer = parishRendererRef.current;
+    areaByCodeRef.current = new Map(parishAreas.map((a) => [a.code, a.area]));
 
     parishAreas.forEach((a) => {
       if (!Array.isArray(a.area) || a.area.length < 3) return;
@@ -118,8 +154,9 @@ export default function MapView({ boundaries, districts, parishAreas, places, la
         .addTo(group);
       poly.on('mouseover', () => poly.setStyle(STYLE.parishAreaHover));
       poly.on('mouseout', () => poly.setStyle(STYLE.parishArea));
+      poly.on('click', () => blinkParish(a.code));
     });
-  }, [parishAreas]);
+  }, [parishAreas, blinkParish]);
 
   useEffect(() => {
     const group = placeRef.current;
@@ -149,18 +186,33 @@ export default function MapView({ boundaries, districts, parishAreas, places, la
           <div style="font-size:11px;color:#64748b;">📍 ${p.address || ''}</div>
         </div>
       `);
+      if (p.type === 'parish') marker.on('click', () => blinkParish(p.code));
       markersRef.current[p.id] = marker;
     });
-  }, [places, zoom]);
+  }, [places, zoom, blinkParish]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapFocus?.center) return;
-    map.setView(mapFocus.center, mapFocus.zoom || 11);
-    if (activePlaceId && markersRef.current[activePlaceId]) {
-      markersRef.current[activePlaceId].openPopup();
+
+    // 사이드바에서 본당을 고른 경우 (mapFocus.placeCode): 관할구역 전체가 보이게 맞춘 뒤,
+    // 이동이 끝나면 경계를 깜빡인다 (고정 확대로는 경계가 화면 밖에 있어 깜빡임이 보이지 않음)
+    const area = mapFocus.placeCode && areaByCodeRef.current.get(mapFocus.placeCode);
+    const onArrive = () => {
+      if (activePlaceId && markersRef.current[activePlaceId]) {
+        markersRef.current[activePlaceId].openPopup();
+      }
+      if (area) blinkParish(mapFocus.placeCode);
+    };
+
+    if (area) {
+      map.once('moveend', onArrive);
+      map.fitBounds(L.latLngBounds(area), { padding: [40, 40], maxZoom: 15 });
+      return () => map.off('moveend', onArrive);
     }
-  }, [mapFocus, activePlaceId]);
+    map.setView(mapFocus.center, mapFocus.zoom || 11);
+    onArrive();
+  }, [mapFocus, activePlaceId, blinkParish]);
 
   return <div ref={mapElRef} className="map-canvas" />;
 }

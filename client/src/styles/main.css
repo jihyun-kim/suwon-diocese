@@ -66,3 +66,11 @@ body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; overflow
 .legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .line { width: 20px; border-radius: 2px; display: inline-block; }
+/* 본당 클릭 시 경계 깜빡임 (MapView.jsx 의 BLINK_MS = 0.4s × 6회 = 2.4s) */
+.parish-blink {
+  animation: parish-blink 0.4s ease-in-out 6 alternate;
+}
+@keyframes parish-blink {
+  from { opacity: 1; }
+  to { opacity: 0.1; }
+}
