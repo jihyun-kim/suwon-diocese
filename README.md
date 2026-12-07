@@ -1,2 +1,5 @@
-# suwon-diocess
-# suwon-diocess
+# 수원교구 본당을 지도상에 표시하고, 지구, 대리구, 교구를 구분선으로 표시한다.
+suwon-diocese 이름으로 github에 등록
+2026-12-6
+
+
