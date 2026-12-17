@@ -73,7 +73,7 @@ export default function Sidebar({
 
       <div className="layer-bar">
         <label><input type="checkbox" checked={layers.boundary} onChange={() => onToggleLayer('boundary')} /> 경계선</label>
-        <label><input type="checkbox" checked={layers.district} onChange={() => onToggleLayer('district')} /> 지구권역</label>
+        <label><input type="checkbox" checked={layers.district} onChange={() => onToggleLayer('district')} /> 지구경계</label>
         <label><input type="checkbox" checked={layers.parishArea} onChange={() => onToggleLayer('parishArea')} /> 본당경계</label>
         <label><input type="checkbox" checked={layers.places} onChange={() => onToggleLayer('places')} /> 본당마커</label>
       </div>
@@ -85,8 +85,15 @@ export default function Sidebar({
           <>
             <div className="list-heading">관할 지구 ({visibleDistricts.length})</div>
             {visibleDistricts.map((d) => (
-              <div key={d.code} className="district-item" onClick={() => onSelectDistrict(d)}>
-                <span>{d.name}</span>
+              <div
+                key={d.code}
+                className={`district-item ${selectedDistrict === d.name ? 'active' : ''}`}
+                onClick={() => onSelectDistrict(selectedDistrict === d.name ? null : d)}
+              >
+                <span className="district-name">
+                  <span className="district-swatch" style={{ background: d.color }} />
+                  {d.name}
+                </span>
                 <span className={`vic-pill v${d.vicariate}`}>제{d.vicariate}대리구</span>
               </div>
             ))}

@@ -17,7 +17,8 @@ export default function App() {
   const [selectedDistrict, setSelectedDistrict] = useState('ALL');
   const [placeType, setPlaceType] = useState('parish'); // 기본값: 222개 본당 중심 조회
   const [searchQuery, setSearchQuery] = useState('');
-  const [layers, setLayers] = useState({ boundary: true, district: true, parishArea: true, places: true });
+  // district: 지구 경계선 (지구 경계 버튼으로 켜고 끈다, 처음에는 꺼짐)
+  const [layers, setLayers] = useState({ boundary: true, district: false, parishArea: true, places: true });
   const [mapFocus, setMapFocus] = useState(INITIAL_VIEW);
   const [activePlaceId, setActivePlaceId] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -60,9 +61,14 @@ export default function App() {
     loadPlaces();
   }, [loadPlaces]);
 
+  // 지구 선택: 해당 지구 경계를 강조하고 지구 전체가 보이게 이동. 'ALL' 이면 선택 해제
   const handleSelectDistrict = (d) => {
+    if (!d) {
+      setSelectedDistrict('ALL');
+      return;
+    }
     setSelectedDistrict(d.name);
-    setMapFocus({ center: d.center, zoom: 12, ts: Date.now() });
+    setMapFocus({ center: d.center, zoom: 12, districtCode: d.code, ts: Date.now() });
   };
 
   const handleSelectPlace = (p) => {
@@ -93,7 +99,7 @@ export default function App() {
             setSelectedDistrict('ALL');
           }}
           selectedDistrict={selectedDistrict}
-          onChangeDistrict={setSelectedDistrict}
+          onChangeDistrict={(name) => handleSelectDistrict(districts.find((d) => d.name === name))}
           placeType={placeType}
           onChangePlaceType={setPlaceType}
           searchQuery={searchQuery}
@@ -109,9 +115,17 @@ export default function App() {
           parishAreas={parishAreas}
           places={places}
           layers={layers}
+          selectedDistrict={selectedDistrict}
           mapFocus={mapFocus}
           activePlaceId={activePlaceId}
         />
+        <button
+          className={`district-toggle ${layers.district ? 'active' : ''}`}
+          onClick={() => setLayers((prev) => ({ ...prev, district: !prev.district }))}
+          title="지구 경계선과 지구 이름을 지도에 표시합니다"
+        >
+          {layers.district ? '지구 경계 숨기기' : '지구 경계 보기'}
+        </button>
         <Legend />
       </div>
     </div>

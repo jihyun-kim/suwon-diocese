@@ -35,7 +35,6 @@ router.get('/', async (req, res) => {
       desc: d.desc,
       homepage: d.homepage || '',
       sourceUrl: d.sourceUrl || '',
-      separate: !!d.separate,
       lat: d.location.coordinates[1],
       lng: d.location.coordinates[0]
     }));
@@ -51,7 +50,7 @@ router.get('/areas', async (_req, res) => {
   try {
     const docs = await Place.find(
       { type: 'parish', area: { $exists: true, $ne: [] } },
-      { _id: 0, code: 1, name: 1, vicariate: 1, districtName: 1, separate: 1, area: 1 }
+      { _id: 0, code: 1, name: 1, vicariate: 1, districtName: 1, area: 1 }
     ).lean();
     res.json({ total: docs.length, areas: docs });
   } catch (err) {

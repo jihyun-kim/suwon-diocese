@@ -38,6 +38,10 @@ body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; overflow
   display: flex; justify-content: space-between; align-items: center;
   padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 6px; cursor: pointer; font-size: 13px;
 }
+.district-item:hover { background: #f8fafc; }
+.district-item.active { border-color: #ea580c; background: #fff7ed; box-shadow: inset 3px 0 0 #ea580c; font-weight: 700; }
+.district-name { display: flex; align-items: center; gap: 6px; }
+.district-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .vic-pill { font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
 .vic-pill.v1 { background: #dbeafe; color: #1e40af; }
 .vic-pill.v2 { background: #fef3c7; color: #b45309; }
@@ -74,3 +78,21 @@ body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; overflow
   from { opacity: 1; }
   to { opacity: 0.1; }
 }
+.line.dashed { height: 0; border-top: 2px dashed; border-radius: 0; }
+
+/* 지구 경계 보기 버튼 (지도 오른쪽 위) */
+.district-toggle {
+  position: absolute; top: 12px; right: 16px; z-index: 950;
+  padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+  background: #fff; color: #c2410c; border: 2px solid #c2410c; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+}
+.district-toggle:hover { background: #fff7ed; }
+.district-toggle.active { background: #c2410c; color: #fff; }
+
+/* 지구 이름 라벨 (지도 위) */
+.district-label {
+  white-space: nowrap; transform: translate(-50%, -50%); display: inline-block;
+  padding: 2px 6px; font-size: 12px; font-weight: 700; color: #7c2d12;
+  background: rgba(255,255,255,0.85); border: 1px solid #fdba74; border-radius: 4px; pointer-events: none;
+}
+.district-label.selected { color: #fff; background: #ea580c; border-color: #c2410c; font-size: 13px; }

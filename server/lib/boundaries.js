@@ -8,7 +8,7 @@
 //      제1대리구 = 교구 전체 − 제2대리구
 //      → 두 대리구가 빈틈 없이 정확히 맞닿는다
 //   3) 경계선 = 제1대리구 외곽선 중 제2대리구와 맞닿은 부분
-//   4) separateCodes 로 지정한 본당(정자동주교좌)은 두 대리구에서 빼서 별도 영역으로 둔다
+//   4) 지구: 대리구 영역을 지구별로 빈틈·겹침 없이 나눈다
 //
 // 좌표 규칙: 입력/출력은 Leaflet 형식 [lat, lng], 내부 계산은 GeoJSON 형식 [lng, lat]
 
@@ -77,7 +77,7 @@ function lineLengthKm(line) {
 }
 
 // A 의 외곽선 중 B 의 외곽선과 맞닿은(eps km 이내) 부분을 선(polyline)들로 반환
-function sharedEdges(A, B, epsKm = 0.01) {
+function sharedEdges(A, B, epsKm = 0.01, minKm = MIN_SPLIT_KM) {
   const segs = B.flatMap((poly) => poly.flatMap((ring) => ring.slice(1).map((q, i) => [ring[i], q])));
   const isShared = (pt) =>
     segs.some(([a, b]) => {
@@ -108,7 +108,81 @@ function sharedEdges(A, B, epsKm = 0.01) {
     }
     if (cur.length > 1) lines.push(cur);
   }
-  return lines.filter((l) => lineLengthKm(l) >= MIN_SPLIT_KM);
+  return lines.filter((l) => lineLengthKm(l) >= minKm);
+}
+
+// polygon-clipping 은 거의 겹치는 선분에서 가끔 실패한다. 좌표를 1e-6 로 반올림해 다시 시도하고,
+// 그래도 실패하면 fallback 을 돌려준다
+const snap = (multi) => multi.map((poly) => poly.map((ring) => ring.map(([x, y]) => [round6(x), round6(y)])));
+function safeOp(op, a, b, fallback = a) {
+  try {
+    return pc[op](a, b);
+  } catch {
+    try {
+      return pc[op](snap(a), snap(b));
+    } catch {
+      return fallback;
+    }
+  }
+}
+
+const bboxOf = (multi) => {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const poly of multi) for (const [x, y] of poly[0]) {
+    b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y);
+  }
+  return b;
+};
+const bboxNear = (a, b, pad = 0.01) => a[0] <= b[2] + pad && b[0] <= a[2] + pad && a[1] <= b[3] + pad && b[1] <= a[3] + pad;
+
+// 지구 영역: 대리구 영역을 지구별로 빈틈·겹침 없이 나눈다 (지구 경계선이 이중으로 그려지지 않도록)
+//   1) 지구 본당 합집합을 closing 한 뒤 대리구 영역 안으로 잘라낸다
+//   2) 다른 지구 본당의 실제 관할구역은 빼고, 그래도 겹치는 부분은 먼저 처리한 지구가 갖는다
+//   3) 어느 지구에도 속하지 않은 빈틈 조각은 가장 길게 맞닿은 지구에 붙인다
+function partitionDistricts(parishes, vicariateArea) {
+  const groups = new Map();
+  for (const p of parishes) {
+    if (!groups.has(p.districtName)) groups.set(p.districtName, { vicariate: p.vicariate, parishes: [] });
+    groups.get(p.districtName).parishes.push(p);
+  }
+
+  const result = {};
+  for (const vic of [1, 2]) {
+    const area = vicariateArea[vic];
+    const names = [...groups.keys()].filter((n) => groups.get(n).vicariate === vic);
+    const raw = Object.fromEntries(names.map((n) => [n, pc.intersection(unionOf(groups.get(n).parishes), area)]));
+    const rawBox = Object.fromEntries(names.map((n) => [n, bboxOf(raw[n])]));
+
+    const shapes = {};
+    for (const name of names) {
+      let shape = pc.intersection(closeGaps(unionOf(groups.get(name).parishes), VICARIATE_CLOSE_KM), area);
+      const box = bboxOf(shape);
+      for (const other of names) {
+        if (other === name || !bboxNear(box, rawBox[other])) continue;
+        shape = safeOp('difference', shape, other in shapes ? shapes[other] : raw[other]);
+      }
+      shapes[name] = shape;
+    }
+
+    // 빈틈 조각 = 대리구 영역 − 모든 지구
+    let rest = area;
+    for (const name of names) rest = safeOp('difference', rest, shapes[name]);
+    for (const piece of rest) {
+      const pieceBox = bboxOf([piece]);
+      let best = null;
+      let bestLen = 0;
+      for (const name of names) {
+        if (!bboxNear(pieceBox, bboxOf(shapes[name]))) continue;
+        const len = sharedEdges([[piece[0]]], shapes[name], 0.01, 0).reduce((s, l) => s + lineLengthKm(l), 0);
+        if (len > bestLen) [best, bestLen] = [name, len];
+      }
+      if (!best) continue;
+      shapes[best] = safeOp('union', shapes[best], [piece]);
+    }
+
+    for (const name of names) result[name] = cleanup(shapes[name]);
+  }
+  return result;
 }
 
 const round6 = (n) => Number(n.toFixed(6));
@@ -118,62 +192,43 @@ const linesToLatLng = (lines) => lines.map((line) => line.map(([x, y]) => [round
 
 /**
  * @param parishes  [{ code, vicariate, districtName, range: [[lat,lng],...] }, ...]
- * @param options.separateCodes  대리구에 속하지 않는 별도 영역으로 뺄 본당 code 목록
  * @returns {
  *   diocese:    [[[[lat,lng]...]]]          교구 전체 (MultiPolygon)
- *   vicariates: { 1: MultiPolygon, 2: MultiPolygon }   (별도 영역 제외)
- *   separate:   MultiPolygon                 대리구에 속하지 않는 별도 영역
- *   split:      [[[lat,lng]...]]            대리구 구분선 (제1/제2대리구 사이 + 별도 영역 둘레)
- *   districts:  { [districtName]: MultiPolygon }  지구 영역 (대리구 영역 안으로 잘라냄)
+ *   vicariates: { 1: MultiPolygon, 2: MultiPolygon }
+ *   split:      [[[lat,lng]...]]            제1/제2대리구 구분선
+ *   districts:  { [districtName]: MultiPolygon }  지구 영역 (대리구 영역을 빈틈·겹침 없이 나눔)
  * }
  */
-function buildBoundaries(parishes, { separateCodes = [] } = {}) {
+function buildBoundaries(parishes) {
   const diocese = cleanup(closeGaps(unionOf(parishes), DIOCESE_CLOSE_KM));
 
-  // 대리구에 속하지 않는 별도 영역 (예: 정자동주교좌). 관할구역 폴리곤을 그대로 쓴다
-  const separateSet = new Set(separateCodes);
-  const separateParishes = parishes.filter((p) => separateSet.has(p.code));
-  const normal = parishes.filter((p) => !separateSet.has(p.code));
-  const separate = separateParishes.length ? cleanup(pc.intersection(unionOf(separateParishes), diocese)) : [];
-  const minusSeparate = (multi) => (separate.length ? pc.difference(multi, separate) : multi);
+  const closed1 = closeGaps(unionOf(parishes.filter((p) => p.vicariate === 1)), VICARIATE_CLOSE_KM);
+  const closed2 = closeGaps(unionOf(parishes.filter((p) => p.vicariate === 2)), VICARIATE_CLOSE_KM);
 
-  const closed1 = closeGaps(unionOf(normal.filter((p) => p.vicariate === 1)), VICARIATE_CLOSE_KM);
-  const closed2 = closeGaps(unionOf(normal.filter((p) => p.vicariate === 2)), VICARIATE_CLOSE_KM);
-
-  // 교구 − 별도 영역 − 제2대리구 의 조각들 중, 제1대리구 본당과 거의 겹치지 않는 조각
+  // 교구 − 제2대리구 의 조각들 중, 제1대리구 본당과 거의 겹치지 않는 조각
   // (교구 외곽 closing 으로 생긴 얇은 띠)은 제2대리구에 붙인다
-  const v2Core = minusSeparate(pc.intersection(closed2, diocese));
+  const v2Core = pc.intersection(closed2, diocese);
   // difference 결과 조각들은 서로 겹치지 않으므로 그대로 제1대리구로 쓰고,
-  // 제2대리구는 교구 − 제1대리구 − 별도 영역 으로 만든다 (union 은 이 데이터에서 polygon-clipping 오류를 낸다)
-  const v1 = minusSeparate(pc.difference(diocese, v2Core)).filter((piece) => {
+  // 제2대리구는 교구 − 제1대리구 로 만든다 (union 은 이 데이터에서 polygon-clipping 오류를 낸다)
+  const v1 = pc.difference(diocese, v2Core).filter((piece) => {
     const total = ringAreaKm2(piece[0]);
     const overlap = pc.intersection([piece], closed1).reduce((s, p) => s + ringAreaKm2(p[0]), 0);
     return overlap / total >= 0.5 && total >= MIN_PIECE_KM2;
   });
-  const v2 = cleanup(minusSeparate(pc.difference(diocese, v1)));
+  const v2 = cleanup(pc.difference(diocese, v1));
 
-  // 대리구 구분선: 제1/제2대리구가 맞닿은 선 + 별도 영역 둘레(교구 외곽선과 겹치는 부분 제외)
+  // 대리구 구분선: 제1/제2대리구가 맞닿은 선
   const split = sharedEdges(v1, v2);
-  const separateEdges = separate.length ? [...sharedEdges(separate, v1), ...sharedEdges(separate, v2)] : [];
 
-  // 지구: 지구 본당 합집합을 closing 한 뒤 해당 대리구 영역 안으로 잘라낸다
-  const vicariateArea = { 1: v1, 2: v2 };
-  const groups = new Map();
-  for (const p of normal) {
-    if (!groups.has(p.districtName)) groups.set(p.districtName, { vicariate: p.vicariate, parishes: [] });
-    groups.get(p.districtName).parishes.push(p);
-  }
   const districts = {};
-  for (const [name, g] of groups) {
-    const closed = closeGaps(unionOf(g.parishes), VICARIATE_CLOSE_KM);
-    districts[name] = multiToLatLng(cleanup(pc.intersection(closed, vicariateArea[g.vicariate])));
+  for (const [name, shape] of Object.entries(partitionDistricts(parishes, { 1: v1, 2: v2 }))) {
+    districts[name] = multiToLatLng(shape);
   }
 
   return {
     diocese: multiToLatLng(diocese),
     vicariates: { 1: multiToLatLng(v1), 2: multiToLatLng(v2) },
-    separate: multiToLatLng(separate),
-    split: linesToLatLng([...split, ...separateEdges]),
+    split: linesToLatLng(split),
     districts
   };
 }
